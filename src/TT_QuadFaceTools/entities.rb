@@ -392,7 +392,7 @@ module TT::Plugins::QuadFaceTools
         @faces = @faces.select { |face| face.valid? }
         # Restore materials
         uv_set( material_front, uv_front ) if texture_on_front
-        uv_set( material_front, uv_back, false ) if texture_on_back
+        uv_set( material_back, uv_back, false ) if texture_on_back
         true
       else
         false
@@ -513,12 +513,12 @@ module TT::Plugins::QuadFaceTools
         if texture_on_front
           uv_set( material_front, uv_front )
         else
-          material = material_front
+          self.material = material_front
         end
         if texture_on_back
-          uv_set( material_front, uv_back, false )
+          uv_set( material_back, uv_back, false )
         else
-          back_material = material_back
+          self.back_material = material_back
         end
         true
       else
@@ -642,7 +642,7 @@ module TT::Plugins::QuadFaceTools
         @faces = edge.faces
         # Restore materials
         uv_set( material_front, uv_front ) if texture_on_front
-        uv_set( material_front, uv_back, false ) if texture_on_back
+        uv_set( material_back, uv_back, false ) if texture_on_back
         true
       else
         false
@@ -679,7 +679,11 @@ module TT::Plugins::QuadFaceTools
     # @since 0.4.0
     def uv_set( new_material, mapping, front = true )
       unless new_material && new_material.texture
-        material = new_material
+        if front
+          self.material = new_material
+        else
+          self.back_material = new_material
+        end
         return false
       end
       for face in @faces
@@ -849,7 +853,7 @@ module TT::Plugins::QuadFaceTools
       # (!)
       #   Returns nil when there is more than one loop.
       #   Todo: Find all loops.
-      loop = TT::Edges.sort_edges( edges )
+      loop = TT::Edges.sort( edges )
       ( loop ) ? [ loop ] : nil
     end
 
@@ -1147,15 +1151,15 @@ module TT::Plugins::QuadFaceTools
     def add_quad( *args )
       entities = parent
       # Array Argument
-      if args.size == 1 && args.is_a?( Enumerable )
+      if args.size == 1 && args[0].is_a?( Enumerable )
         args = args[0]
       end
-      if args.size == 1 && args.is_a?( Sketchup::Curve )
-        # Curve
+      if args.size == 1 && args[0].is_a?( Sketchup::Curve )
+        # Curve - a closed curve lists its first vertex twice.
         curve = args[0]
-        points = curve.vertices.map { |v| v.position }
+        points = curve.vertices.uniq.map { |v| v.position }
         if points.size != 4
-          raise( ArgumentError, 'Too many vertices in curve. Cannot create Quad.' )
+          raise( ArgumentError, 'Curve must have four vertices. Cannot create Quad.' )
         end
       elsif args.size == 4 && args.all? { |a| a.is_a?( Sketchup::Edge ) }
         # Edges
@@ -1251,7 +1255,9 @@ module TT::Plugins::QuadFaceTools
     # @since 0.6.0
     def analyse
       for entity in all
-        if @faces_to_quads[ entity ].nil? && QuadFace.is?( entity )
+        # The faces of a quad are cached together with the quad.
+        next if @faces_to_quads[ entity ]
+        if QuadFace.is?( entity )
           quad = QuadFace.new( entity )
           cache_entity( quad )
         else
@@ -1656,7 +1662,7 @@ module TT::Plugins::QuadFaceTools
       entities = []
       for type, type_entities in @types
         if type == QuadFace
-          entities.concat( type_entities.keys.map { |quad| quad.faces } )
+          entities.concat( type_entities.keys.map { |quad| quad.faces }.flatten )
         else
           entities.concat( type_entities.keys )
         end
