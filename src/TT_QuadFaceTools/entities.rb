@@ -13,22 +13,32 @@ module TT::Plugins::QuadFaceTools
   class InvalidQuadFace < StandardError; end
 
 
+  # The methods that {QuadFace} and {Surface} have in common. Both represent one
+  # or more connected native faces as one object.
+  #
+  # @abstract
   # @since 0.8.0
   class Entity
 
-    # @return [Float]
+    # The sum of the areas of the native faces.
+    #
+    # @return [Float] Square inches.
     # @since 0.8.0
     def area
       @faces.inject( 0.0 ) { |sum, face| sum + face.area }
     end
 
-    # @return [Sketchup::Material]
+    # The back material of the first native face.
+    #
+    # @return [Sketchup::Material,nil]
     # @since 0.8.0
     def back_material
       @faces[0].back_material
     end
 
-    # @param [Sketchup::Material] new_material
+    # Sets the back material of all native faces.
+    #
+    # @param [Sketchup::Material,String,Sketchup::Color,nil] new_material
     #
     # @return [Sketchup::Material]
     # @since 0.8.0
@@ -39,12 +49,16 @@ module TT::Plugins::QuadFaceTools
       face.back_material
     end
 
+    # The native faces: one or two for a {QuadFace}, one or more for a {Surface}.
+    #
     # @return [Array<Sketchup::Face>]
     # @since 0.8.0
     def faces
       @faces.dup
     end
 
+    # Whether the native face is a part of this object.
+    #
     # @param [Sketchup::Face] face
     #
     # @return [Boolean]
@@ -61,13 +75,17 @@ module TT::Plugins::QuadFaceTools
       "#<#{name}:#{hex_id}>"
     end
 
-    # @return [Sketchup::Material]
+    # The front material of the first native face.
+    #
+    # @return [Sketchup::Material,nil]
     # @since 0.8.0
     def material
       @faces[0].material
     end
 
-    # @param [Sketchup::Material] new_material
+    # Sets the front material of all native faces.
+    #
+    # @param [Sketchup::Material,String,Sketchup::Color,nil] new_material
     #
     # @return [Sketchup::Material]
     # @since 0.8.0
@@ -84,6 +102,9 @@ module TT::Plugins::QuadFaceTools
       @faces[0].model
     end
 
+    # The average of the normals of the native faces. It is not a unit vector when
+    # the faces are not coplanar.
+    #
     # @return [Geom::Vector3d]
     # @since 0.8.0
     def normal
@@ -101,12 +122,17 @@ module TT::Plugins::QuadFaceTools
       Geom::Vector3d.new( x, y, z )
     end
 
-    # @return [Sketchup::Entities]
+    # The parent of the native faces.
+    #
+    # @return [Sketchup::ComponentDefinition,Sketchup::Model]
     # @since 0.8.0
     def parent
       @faces[0].parent
     end
 
+    # Reverses all native faces.
+    #
+    # @return [self]
     # @since 0.8.0
     def reverse!
       for face in @faces
@@ -123,13 +149,30 @@ module TT::Plugins::QuadFaceTools
   # SketchUp entities to be treated as one object.
   #
   # A QuadFace is defined as:
-  # * A face with four vertices bound by non-soft edges.
-  # * Two triangular faces joined by a soft edge bound by non-soft edges.
+  # * A face with four vertices, where no edge has the properties of a divider.
+  # * Two triangular faces that share one edge with the properties of a divider,
+  #   where no other edge has them.
   #
+  # An edge has the properties of a divider when it is soft and smooth and
+  # doesn't cast shadows. See {QuadFace.set_divider_props}.
+  #
+  # Use {EntitiesProvider#add_quad} to create new geometry, and
+  # {EntitiesProvider} to find the quads among existing entities.
+  #
+  # @example Wrap a native face
+  #   if TT::Plugins::QuadFaceTools::QuadFace.is?(face)
+  #     quad = TT::Plugins::QuadFaceTools::QuadFace.new(face)
+  #     quad.vertices.size # => 4
+  #     quad.faces.size    # => 1, or 2 when the quad is triangulated
+  #   end
   # @since 0.1.0
   class QuadFace < Entity
 
-    # @param [Sketchup::Entity] edge
+    # Whether the edge is soft and smooth and doesn't cast shadows. This looks only
+    # at the properties of the edge. Use {QuadFace.dividing_edge?} to find out whether
+    # the edge divides a quad.
+    #
+    # @param [Sketchup::Edge] edge
     #
     # @return [Boolean]
     # @since 0.4.0
@@ -140,7 +183,7 @@ module TT::Plugins::QuadFaceTools
       true
     end
 
-    # Evaluates if the entity is a face that forms part of a QuadFace.
+    # Evaluates if the entity is the edge that divides a triangulated QuadFace.
     #
     # @see QuadFace
     #
@@ -156,7 +199,7 @@ module TT::Plugins::QuadFaceTools
       edge.faces.all? { |face| self.is?( face ) }
     end
 
-    # Evaluates if the edge is part of a QuadFace.
+    # Evaluates if the edge or vertex is part of a QuadFace.
     #
     # @param [Sketchup::Edge,Sketchup::Vertex] entity
     #
@@ -166,9 +209,11 @@ module TT::Plugins::QuadFaceTools
       entity.faces.any? { |face| self.is?( face ) }
     end
 
+    # Finds the QuadFace that has the given four vertices, in any order.
+    #
     # @param [Array<Sketchup::Vertex>] vertices
     #
-    # @return [QuadFace,Nil]
+    # @return [QuadFace,nil] `nil` when there is no such quad.
     # @since 0.4.0
     def self.from_vertices( vertices )
       return nil unless vertices.size == 4
@@ -244,6 +289,9 @@ module TT::Plugins::QuadFaceTools
       true
     end
 
+    # Makes sure that the edge doesn't have the properties of a divider, by letting
+    # it cast shadows. Other edges are not changed.
+    #
     # @param [Sketchup::Edge] edge
     #
     # @return [Sketchup::Edge]
@@ -255,6 +303,8 @@ module TT::Plugins::QuadFaceTools
       edge
     end
 
+    # Gives the edge the properties of a divider: soft, smooth and without shadows.
+    #
     # @param [Sketchup::Edge] edge
     #
     # @return [Sketchup::Edge]
@@ -266,6 +316,10 @@ module TT::Plugins::QuadFaceTools
       edge
     end
 
+    # Makes an edge between faces soft and smooth, so that the quads on its sides
+    # are shaded as one surface. The edge can still cast shadows, so it doesn't
+    # become a divider. An edge with fewer than two faces is not changed.
+    #
     # @param [Sketchup::Edge] edge
     #
     # @return [Sketchup::Edge]
@@ -279,6 +333,8 @@ module TT::Plugins::QuadFaceTools
       edge
     end
 
+    # Makes the edge hard and visible.
+    #
     # @param [Sketchup::Edge] edge
     #
     # @return [Sketchup::Edge]
@@ -331,15 +387,19 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
+    # The average of the positions of the four vertices.
+    #
     # @return [Geom::Point3d]
     # @since 0.9.0
     def centroid
       TT::Geom3d.average_point(positions)
     end
 
+    # Finds an edge that the quad shares with another quad or face.
+    #
     # @param [#edges] entity
     #
-    # @return [Sketchup::Edge,Nil]
+    # @return [Sketchup::Edge,nil]
     # @since 0.1.0
     def common_edge( entity )
       unless entity.respond_to?( :edges )
@@ -374,7 +434,10 @@ module TT::Plugins::QuadFaceTools
       connected
     end
 
-    # @return [Boolean]
+    # Replaces the two triangles with one native face, if they are coplanar. The
+    # materials and their UV mapping are kept.
+    #
+    # @return [Boolean] `false` when the quad is not planar or not triangulated.
     # @since 0.1.0
     def detriangulate!
       if @faces.size == 2 && planar?
@@ -392,14 +455,16 @@ module TT::Plugins::QuadFaceTools
         @faces = @faces.select { |face| face.valid? }
         # Restore materials
         uv_set( material_front, uv_front ) if texture_on_front
-        uv_set( material_front, uv_back, false ) if texture_on_back
+        uv_set( material_back, uv_back, false ) if texture_on_back
         true
       else
         false
       end
     end
 
-    # @return [Sketchup::Edge,Nil]
+    # The edge between the two triangles.
+    #
+    # @return [Sketchup::Edge,nil] `nil` when the quad is not triangulated.
     # @since 0.3.0
     def divider
       if @faces.size == 1
@@ -410,7 +475,9 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
-    # @param [Sketchup::Edge] edge
+    # Whether the edge runs in the opposite direction of the loop of its face.
+    #
+    # @param [Sketchup::Edge] edge An edge of the quad.
     #
     # @return [Boolean]
     # @since 0.1.0
@@ -445,6 +512,9 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
+    # The four edges around the quad, without the divider. They are not sorted when
+    # the quad is triangulated. Use {#outer_loop} for sorted edges.
+    #
     # @return [Array<Sketchup::Edge>]
     # @since 0.1.0
     def edges
@@ -459,6 +529,9 @@ module TT::Plugins::QuadFaceTools
       result
     end
 
+    # Erases the faces of the quad. The edges around it are kept.
+    #
+    # @return [nil]
     # @since 0.3.0
     def erase!
       if triangulated?
@@ -468,7 +541,10 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
-    # @return [Boolean]
+    # Moves the divider to the other diagonal. The native faces are replaced by new
+    # ones. The materials and their UV mapping are kept.
+    #
+    # @return [Boolean] `false` when the quad is not triangulated.
     # @since 0.3.0
     def flip_edge
       if triangulated?
@@ -513,12 +589,12 @@ module TT::Plugins::QuadFaceTools
         if texture_on_front
           uv_set( material_front, uv_front )
         else
-          material = material_front
+          self.material = material_front
         end
         if texture_on_back
-          uv_set( material_front, uv_back, false )
+          uv_set( material_back, uv_back, false )
         else
-          back_material = material_back
+          self.back_material = material_back
         end
         true
       else
@@ -526,6 +602,9 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
+    # The quad as a polygon mesh. A triangulated quad gives one polygon for each
+    # triangle.
+    #
     # @return [Geom::PolygonMesh]
     # @since 0.1.0
     def mesh
@@ -543,7 +622,11 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
-    # @return [Sketchup::Edge,nil]
+    # The edge that follows the given edge in {#outer_loop}.
+    #
+    # @param [Sketchup::Edge] edge
+    #
+    # @return [Sketchup::Edge,nil] `nil` when the edge is not part of the quad.
     # @since 0.5.0
     def next_edge( edge )
       loop = outer_loop()
@@ -553,7 +636,12 @@ module TT::Plugins::QuadFaceTools
       loop[ next_index ]
     end
 
-    # @return [QuadFace,Nil]
+    # The quad on the other side of an edge.
+    #
+    # @param [Sketchup::Edge] edge An edge of the quad.
+    #
+    # @return [QuadFace,nil] `nil` when there is no quad, or when the edge doesn't
+    #   have exactly two faces.
     # @since 0.1.0
     def next_face( edge )
       return nil unless edge.faces.size == 2
@@ -564,6 +652,12 @@ module TT::Plugins::QuadFaceTools
     end
     alias :next_quad :next_face
 
+    # The edge on the opposite side of the quad.
+    #
+    # @param [Sketchup::Edge] edge An edge of the quad.
+    #
+    # @raise [ArgumentError] when the edge is not part of the quad.
+    #
     # @return [Sketchup::Edge]
     # @since 0.1.0
     def opposite_edge( edge )
@@ -576,6 +670,9 @@ module TT::Plugins::QuadFaceTools
       edges[ other_index ]
     end
 
+    # The four edges around the quad in the order and direction of the loop of a
+    # native face.
+    #
     # @return [Array<Sketchup::Edge>]
     # @since 0.1.0
     def outer_loop
@@ -590,25 +687,34 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
+    # Whether the four vertices are on the same plane.
+    #
     # @return [Boolean]
     # @since 0.2.0
     def planar?
       @faces.size == 1 || TT::Geom3d.planar_points?( vertices() )
     end
 
+    # The positions of {#vertices}.
+    #
     # @return [Array<Geom::Point3d>]
     # @since 0.4.0
     def positions
       vertices.map { |vertex| vertex.position }
     end
 
+    # Whether the quad consists of two triangles.
+    #
     # @return [Boolean]
     # @since 0.1.0
     def triangulated?
       @faces.size > 1
     end
 
-    # @return [Boolean]
+    # Splits a native face into two triangles with a divider between them. The
+    # materials and their UV mapping are kept.
+    #
+    # @return [Boolean] `false` when the quad was triangulated already.
     # @since 0.1.0
     def triangulate!
       if @faces.size == 1
@@ -642,14 +748,16 @@ module TT::Plugins::QuadFaceTools
         @faces = edge.faces
         # Restore materials
         uv_set( material_front, uv_front ) if texture_on_front
-        uv_set( material_front, uv_back, false ) if texture_on_back
+        uv_set( material_back, uv_back, false ) if texture_on_back
         true
       else
         false
       end
     end
 
-    # @param [Boolean] front
+    # Reads the UV mapping of one side of the quad.
+    #
+    # @param [Boolean] front `false` for the back side.
     #
     # @return [Hash{Sketchup::Vertex => Geom::Point3d}]
     # @since 0.4.0
@@ -671,15 +779,26 @@ module TT::Plugins::QuadFaceTools
       mapping
     end
 
-    # @param [Sketchup::Material] new_material
-    # @param [Hash{Sketchup::Vertex => Geom::Point3d}] mapping
-    # @param [Boolean] front
+    # Applies a material to one side of the quad, with a UV coordinate for each
+    # vertex. A material without a texture is applied without the mapping.
     #
-    # @return [Boolean]
+    # @example Map the texture once over the quad
+    #   uvs = [[0, 0], [1, 0], [1, 1], [0, 1]].map { |u, v| Geom::Point3d.new(u, v, 1) }
+    #   quad.uv_set(material, quad.vertices.zip(uvs).to_h)
+    #
+    # @param [Sketchup::Material,nil] new_material
+    # @param [Hash{Sketchup::Vertex => Geom::Point3d}] mapping
+    # @param [Boolean] front `false` for the back side.
+    #
+    # @return [Boolean] `false` when the material has no texture.
     # @since 0.4.0
     def uv_set( new_material, mapping, front = true )
       unless new_material && new_material.texture
-        material = new_material
+        if front
+          self.material = new_material
+        else
+          self.back_material = new_material
+        end
         return false
       end
       for face in @faces
@@ -693,6 +812,9 @@ module TT::Plugins::QuadFaceTools
       true
     end
 
+    # Whether the native faces exist and still form a quad. See {QuadFace} for the
+    # definition.
+    #
     # @return [Boolean]
     # @since 0.2.0
     def valid?
@@ -714,7 +836,9 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
-    # @return [Array<Sketchup::Vertices>]
+    # The four vertices, in the order of {#outer_loop}.
+    #
+    # @return [Array<Sketchup::Vertex>]
     # @since 0.1.0
     def vertices
       # .uniq because .sort_vertices return the first vertex twice when the eges
@@ -787,6 +911,9 @@ module TT::Plugins::QuadFaceTools
   end # class VirtualQuadFace
 
 
+  # Connected native faces with dividers between them, treated as one polygon. This
+  # is how an n-gon that is not planar is represented. See
+  # {EntitiesProvider#add_surface}.
   # @since 0.7.0
   class Surface < Entity
 
@@ -843,13 +970,17 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
-    # @return [Array<Array<Sketchup::Edge>>]
+    # The loop of edges around the surface, in an array.
+    #
+    # @note Only one loop is found. For a surface with a hole that can be the loop
+    #   around the hole.
+    #
+    # @return [Array<Array<Sketchup::Edge>>,nil] `nil` when the edges can't be sorted.
     # @since 0.7.0
     def loops
       # (!)
-      #   Returns nil when there is more than one loop.
       #   Todo: Find all loops.
-      loop = TT::Edges.sort_edges( edges )
+      loop = TT::Edges.sort( edges )
       ( loop ) ? [ loop ] : nil
     end
 
@@ -949,20 +1080,43 @@ module TT::Plugins::QuadFaceTools
   end # class Surface
 
 
-  # Manages QuadFace entities in an collection of native SketchUp entities.
+  # Manages QuadFace entities in a collection of native SketchUp entities. This is
+  # the place to start for scripts that create quads or look for them.
   #
-  # The internal lookup table of Sketchup::Face => QuadFace is build progressivly
-  # as the entities is accessed in order to maintain performance.
+  # The internal lookup table of Sketchup::Face => QuadFace is built progressively
+  # as the entities are accessed, in order to maintain performance.
   #
-  # In some usage scenarios one will want to use #analyse to pre-build the
-  # internal lookup table. For instance, if many native faces that makes up
-  # QuadFaces is added to the EntitiesProvider and one wants to get all quads
-  # from the collection using #quads - #analyse is needed to be called first.
+  # In some usage scenarios one will want to use {#analyse} to pre-build the
+  # internal lookup table. For instance, {#quads} returns only the quads that have
+  # been found so far, so {#analyse} needs to be called first to get all of them.
   #
-  # #each on the other hand will convert the native faces to Quads as it traverses
+  # {#each} on the other hand will convert the native faces to quads as it traverses
   # the collection. When the collection is traversed the next time this conversion
   # is not needed - therefore it's worth reusing the EntitiesProvider if possible.
   #
+  # The methods of Sketchup::Entities that create, erase or transform entities,
+  # such as `add_face`, `add_line` and `transform_entities`, can also be called on
+  # the provider. It passes them on to {#parent}.
+  #
+  # @example Create quads in a group
+  #   model = Sketchup.active_model
+  #   model.start_operation('Add Quads', true)
+  #   group = model.active_entities.add_group
+  #   provider = TT::Plugins::QuadFaceTools::EntitiesProvider.new([], group.entities)
+  #   a = Geom::Point3d.new(0, 0, 0)
+  #   b = Geom::Point3d.new(10, 0, 0)
+  #   c = Geom::Point3d.new(10, 10, 3)
+  #   d = Geom::Point3d.new(0, 10, 0)
+  #   quad = provider.add_quad(a, b, c, d)
+  #   quad.triangulated? # => true, because the points are not on one plane
+  #   model.commit_operation
+  #
+  # @example Find the quads in the active entities
+  #   entities = Sketchup.active_model.active_entities
+  #   provider = TT::Plugins::QuadFaceTools::EntitiesProvider.new(entities)
+  #   provider.analyse
+  #   quads = provider.quads
+  #   other_faces = provider.faces - quads
   # @since 0.6.0
   class EntitiesProvider
 
@@ -971,9 +1125,13 @@ module TT::Plugins::QuadFaceTools
     # @since 0.6.0
     attr_reader( :model, :parent )
 
-    # @param [Enumerable] entities
-    # @param [Sketchup::Entities] parent
+    # @note Give the `parent` when `entities` is empty. The active entities are
+    #   used otherwise, also when `entities` belongs to an empty group.
     #
+    # @param [Sketchup::Entities,Sketchup::Selection,Array<Sketchup::Entity>] entities
+    #   The entities to look for quads in.
+    # @param [Sketchup::Entities] parent
+    #   Where new geometry is added. The default is the parent of the first entity.
     # @since 0.6.0
     def initialize( entities = [], parent = nil )
       # (?) Find a way to keep face => quad mapping separate from 'collection'
@@ -1087,6 +1245,9 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
+    # Adds existing entities to the collection. This doesn't create geometry. Native
+    # faces are not converted to QuadFaces before {#each} or {#analyse} is used.
+    #
     # @overload add( entity )
     #   @param [Sketchup::Entity,QuadFace] entity
     # @overload add( entity1, entity2, ... )
@@ -1095,6 +1256,7 @@ module TT::Plugins::QuadFaceTools
     # @overload add( enumerable )
     #   @param [Enumerable] enumerable
     #
+    # @return [Enumerable] The given entities.
     # @since 0.6.0
     def add( *args )
       if args.length == 1 && args[0].is_a?( Enumerable )
@@ -1124,38 +1286,50 @@ module TT::Plugins::QuadFaceTools
     end
     alias :<< :add
 
-    # Add a QuadFace to the parent Sketchup::Entities collection.
+    # Creates a quad in {#parent}. When the points are on one plane it is a native
+    # face. Otherwise it is two triangles with a dividing edge from the first point
+    # to the third.
+    #
+    # The points must be Geom::Point3d objects. Arrays of numbers are not accepted.
+    #
+    # @note The new quad is not added to the collection of the provider. Use {#add}
+    #   for that.
     #
     # @overload add_quad( points )
     #   @param [Array<Geom::Point3d>] points
+    #     Four points in order around the quad. Three points give a triangle.
     # @overload add_quad( point1, point2, point3, point4 )
     #   @param [Geom::Point3d] point1
     #   @param [Geom::Point3d] point2
     #   @param [Geom::Point3d] point3
     #   @param [Geom::Point3d] point4
     # @overload add_quad( edges )
-    #   @param [Array<Sketchup::Edge>] edges
+    #   @param [Array<Sketchup::Edge>] edges Four connected edges, in any order.
     # @overload add_quad( edge1, edge2, edge3, edge4 )
     #   @param [Sketchup::Edge] edge1
     #   @param [Sketchup::Edge] edge2
     #   @param [Sketchup::Edge] edge3
     #   @param [Sketchup::Edge] edge4
     # @overload add_quad( curve )
-    #   @param [Sketchup::Curve] curve
+    #   @param [Sketchup::Curve] curve A curve with four vertices.
     #
+    # @raise [ArgumentError] when the arguments can't make a quad.
+    #
+    # @return [QuadFace]
+    # @return [Sketchup::Face] for three points.
     # @since 0.6.0
     def add_quad( *args )
       entities = parent
       # Array Argument
-      if args.size == 1 && args.is_a?( Enumerable )
+      if args.size == 1 && args[0].is_a?( Enumerable )
         args = args[0]
       end
-      if args.size == 1 && args.is_a?( Sketchup::Curve )
-        # Curve
+      if args.size == 1 && args[0].is_a?( Sketchup::Curve )
+        # Curve - a closed curve lists its first vertex twice.
         curve = args[0]
-        points = curve.vertices.map { |v| v.position }
+        points = curve.vertices.uniq.map { |v| v.position }
         if points.size != 4
-          raise( ArgumentError, 'Too many vertices in curve. Cannot create Quad.' )
+          raise( ArgumentError, 'Curve must have four vertices. Cannot create Quad.' )
         end
       elsif args.size == 4 && args.all? { |a| a.is_a?( Sketchup::Edge ) }
         # Edges
@@ -1184,6 +1358,13 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
+    # Creates a polygon with any number of vertices in {#parent}. When the points are
+    # on one plane it is a native face. Otherwise it is triangulated, with dividers
+    # between the triangles.
+    #
+    # @param [Array<Geom::Point3d>] points In order around the polygon.
+    #
+    # @return [Surface]
     # @since 0.8.0
     def add_surface( points )
       entities = parent
@@ -1238,6 +1419,10 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
+    # Returns all cached entities. The faces of a cached QuadFace are not included,
+    # only the QuadFace.
+    #
+    # @return [Array<Sketchup::Entity,QuadFace>]
     # @since 0.6.0
     def all
       @types.values.map { |hash| hash.keys }.flatten
@@ -1245,13 +1430,17 @@ module TT::Plugins::QuadFaceTools
     alias :to_a :all
     alias :to_ary :to_a
 
-    # Processes the given set of entities give to #new and builds the cache
-    # with native entities and QuadFace entities.
+    # Processes the entities given to {#initialize} or {#add}, and builds the cache
+    # with native entities and QuadFace entities. After this {#quads}, {#faces} and
+    # the other methods that read the cache give the complete result.
     #
+    # @return [nil]
     # @since 0.6.0
     def analyse
       for entity in all
-        if @faces_to_quads[ entity ].nil? && QuadFace.is?( entity )
+        # The faces of a quad are cached together with the quad.
+        next if @faces_to_quads[ entity ]
+        if QuadFace.is?( entity )
           quad = QuadFace.new( entity )
           cache_entity( quad )
         else
@@ -1261,6 +1450,9 @@ module TT::Plugins::QuadFaceTools
       nil
     end
 
+    # Removes all entities from the collection. The model is not changed.
+    #
+    # @return [nil]
     # @since 0.6.0
     def clear
       @types = {
@@ -1273,10 +1465,11 @@ module TT::Plugins::QuadFaceTools
       nil
     end
 
-    # Returns all QuadFace entities from entity#faces.
+    # Returns all QuadFace entities from `entity.faces`.
     #
-    # @param [#faces] entity
+    # @param [#faces] entity For instance an edge or a vertex.
     #
+    # @return [Array<QuadFace>]
     # @since 0.6.0
     def connected_quads( entity )
       quads = []
@@ -1287,6 +1480,8 @@ module TT::Plugins::QuadFaceTools
       quads
     end
 
+    # Sets the properties of the edges so that existing faces form a QuadFace.
+    #
     # @overload convert_to_quad( native_quad )
     #   @param [Sketchup::Face] native_quad
     #
@@ -1324,9 +1519,10 @@ module TT::Plugins::QuadFaceTools
       end
     end
 
-    # Traverses the given set of entities given to #new. Discovers and cache
-    # QuadFaces on the fly.
+    # Traverses the entities in the collection. Discovers and caches QuadFaces on
+    # the fly. A QuadFace is yielded once, instead of its native faces.
     #
+    # @yieldparam [Sketchup::Entity,QuadFace] entity
     # @since 0.6.0
     def each
       # Cache to ensure unprocessed quad's native faces doesn't return twice.
@@ -1363,7 +1559,7 @@ module TT::Plugins::QuadFaceTools
 
     # Returns all the edges for the cached entities.
     #
-    # Use #analyse prior to this when full set if required.
+    # Use {#analyse} prior to this when the full set is required.
     #
     # @return [Array<Sketchup::Edge>]
     # @since 0.6.0
@@ -1379,7 +1575,7 @@ module TT::Plugins::QuadFaceTools
 
     # Returns all cached faces and QuadFaces.
     #
-    # Use #analyse prior to this when full set if required.
+    # Use {#analyse} prior to this when the full set is required.
     #
     # @return [Array<Sketchup::Face,QuadFace>]
     # @since 0.6.0
@@ -1477,10 +1673,13 @@ module TT::Plugins::QuadFaceTools
       loop.keys
     end
 
-    # @param [Sketchup::Edge] origin_edge
-    # @param [Boolean] step
+    # Finds the edges that lie opposite each other in a row of quads, like the rungs
+    # of a ladder.
     #
-    # @return [Array<Sketchup::Edge>]
+    # @param [Sketchup::Edge] origin_edge
+    # @param [Boolean] step Only one step in each direction.
+    #
+    # @return [Array<Sketchup::Edge>] `origin_edge` is included.
     # @since 0.6.0
     def find_edge_ring( origin_edge, step = false )
       raise ArgumentError, 'Invalid Edge' unless origin_edge.is_a?( Sketchup::Edge )
@@ -1508,11 +1707,15 @@ module TT::Plugins::QuadFaceTools
       selected_edges
     end
 
-    # @param [QuadFace] quad1
-    # @param [QuadFace] quad2
-    # @param [Boolean] step
+    # Finds the row of quads that continues in both directions from two neighbouring
+    # quads.
     #
-    # @return [Array<QuadFace>]
+    # @param [QuadFace] quad1
+    # @param [QuadFace] quad2 A quad that shares an edge with `quad1`.
+    # @param [Boolean] step Only one step in each direction.
+    #
+    # @return [Array<Sketchup::Face>] The native faces of the quads, with the ones of
+    #   `quad1` and `quad2`.
     # @since 0.6.0
     def find_face_loop( quad1, quad2, step = false )
       # Find initial entities.
@@ -1544,10 +1747,13 @@ module TT::Plugins::QuadFaceTools
       loop
     end
 
-    # @param [QuadFace] quad
-    # @param [Sketchup::Edge] edge
+    # Finds the row of quads that crosses the given edge.
     #
-    # @return [Array<QuadFace>]
+    # @param [QuadFace] quad
+    # @param [Sketchup::Edge] edge An edge of `quad`.
+    #
+    # @return [Array<Sketchup::Face>] The native faces of the quads. Empty when there
+    #   is no quad on the other side of the edge.
     # @since 0.6.0
     def find_face_ring( quad, edge )
       entities = []
@@ -1568,12 +1774,12 @@ module TT::Plugins::QuadFaceTools
     # This differs from #[] which will not add new QuadFace entities to the
     # collection.
     #
-    # @overload []( entity )
+    # @overload get( entity )
     #   @param [Sketchup::Entity] entity
-    # @overload []( entity1, entity2, ... )
+    # @overload get( entity1, entity2, ... )
     #   @param [Sketchup::Entity] entity1
     #   @param [Sketchup::Entity] entity2
-    # @overload []( entities )
+    # @overload get( entities )
     #   @param [Enumerable<Sketchup::Entity>] entities
     #
     # @return [Sketchup::Entity,QuadFace]
@@ -1593,7 +1799,7 @@ module TT::Plugins::QuadFaceTools
 
     # Returns an array of all cached entities of the given class.
     #
-    # Use #analyse prior to this when full set if required.
+    # Use {#analyse} prior to this when the full set is required.
     #
     # @param [Class] klass
     #
@@ -1604,7 +1810,12 @@ module TT::Plugins::QuadFaceTools
       @types[ klass ].keys
     end
 
-    # @return [String]
+    # Whether the entity is in the collection. A native face is also found when it is
+    # part of a cached QuadFace.
+    #
+    # @param [Sketchup::Entity,QuadFace] entity
+    #
+    # @return [Boolean]
     # @since 0.6.0
     def include?( entity )
       if entities = @types[ entity.class ]
@@ -1639,6 +1850,8 @@ module TT::Plugins::QuadFaceTools
       edges.all? { |e| !QuadFace.divider_props?( e ) }
     end
 
+    # The number of entities in {#all}.
+    #
     # @return [Integer]
     # @since 0.6.0
     def length
@@ -1646,17 +1859,15 @@ module TT::Plugins::QuadFaceTools
     end
     alias :size :length
 
-    # Returns all cached native entities.
+    # Returns all cached entities, with the native faces instead of the QuadFaces.
     #
-    # Use #analyse prior to this when full set is required.
-    #
-    # @return [Array<Sketchup::Face>]
+    # @return [Array<Sketchup::Entity>]
     # @since 0.6.0
     def native_entities
       entities = []
       for type, type_entities in @types
         if type == QuadFace
-          entities.concat( type_entities.keys.map { |quad| quad.faces } )
+          entities.concat( type_entities.keys.map { |quad| quad.faces }.flatten )
         else
           entities.concat( type_entities.keys )
         end
@@ -1666,7 +1877,7 @@ module TT::Plugins::QuadFaceTools
 
     # Returns all native faces for the cached entities.
     #
-    # Use #analyse prior to this when full set if required.
+    # Use {#analyse} prior to this when the full set is required.
     #
     # @return [Array<Sketchup::Face>]
     # @since 0.6.0
@@ -1676,7 +1887,8 @@ module TT::Plugins::QuadFaceTools
 
     # Returns all cached QuadFaces.
     #
-    # Use #analyse prior to this when full set if required.
+    # Use {#analyse} prior to this when the full set is required. {#add_quad} doesn't
+    # add its quads to the cache.
     #
     # @return [Array<QuadFace>]
     # @since 0.6.0
@@ -1686,9 +1898,9 @@ module TT::Plugins::QuadFaceTools
 
     # Returns all the native faces for the cached QuadFaces.
     #
-    # Use #analyse prior to this when full set if required.
+    # Use {#analyse} prior to this when the full set is required.
     #
-    # @return [Array<QuadFace>]
+    # @return [Array<Sketchup::Face>]
     # @since 0.6.0
     def quad_faces
       @faces_to_quads.keys
